@@ -1,3 +1,7 @@
+"""
+PyQt6 GUI layer — no business logic.
+"""
+
 from typing import Callable, Optional
 
 from PyQt6.QtCore import Qt

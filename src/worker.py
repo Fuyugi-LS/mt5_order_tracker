@@ -1,3 +1,7 @@
+"""
+QThread that polls MT5 and scrapes ForexFactory news.
+"""
+
 import datetime
 import time
 
