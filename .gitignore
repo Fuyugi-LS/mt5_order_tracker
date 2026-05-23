@@ -5,15 +5,15 @@ __pycache__
 *.pyd
 
 # Virtualenvs
-.venv/
-venv/
-env/
-ENV/
+.venv
+venv
+env
+ENV
 
 # Distribution / packaging
-dist/
-build/
-*.egg-info/
+dist
+build
+*.egg-info
 *.egg
 
 # PyInstaller
@@ -21,11 +21,11 @@ build/
 
 # Logs
 *.log
-logs/
+logs
 
 # IDE
-.idea/
-.vscode/
+.idea
+.vscode
 *.swp
 
 # OS
