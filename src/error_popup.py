@@ -4,6 +4,7 @@ Standalone error popup — launched as a real child process by order_tracker.
 Usage:
     python src/error_popup.py <message text...>
 """
+
 import sys
 
 from PyQt6.QtWidgets import QApplication, QMessageBox

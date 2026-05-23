@@ -4,6 +4,7 @@ MT5 Order Tracker — GUI entry point.
 Run:
     python order_tracker.py
 """
+
 import signal
 import subprocess
 import sys
@@ -52,10 +53,10 @@ def main() -> int:
     # ── Callbacks ─────────────────────────────────────────────────────────────
 
     def start() -> None:
-        mt5_path   = window.current_mt5_path
+        mt5_path = window.current_mt5_path
         ticket_str = window.current_ticket
-        sl_str     = window.current_sl
-        tp_str     = window.current_tp
+        sl_str = window.current_sl
+        tp_str = window.current_tp
 
         if not mt5_path:
             spawn_error("MT5 path is required.")
@@ -102,7 +103,9 @@ def main() -> int:
 
     def on_error(msg: str) -> None:
         import datetime
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
+
+        _tz_th = datetime.timezone(datetime.timedelta(hours=7))
+        ts = datetime.datetime.now(_tz_th).strftime("%Y-%m-%d %H:%M:%S+7")
         window.append_log(f"[{ts}] [ERROR] {msg}")
         stop()
         spawn_error(msg)
@@ -122,8 +125,8 @@ def main() -> int:
     # ── Wire hooks ────────────────────────────────────────────────────────────
 
     window.on_start = start
-    window.on_stop  = stop
-    window.on_quit  = quit_app
+    window.on_stop = stop
+    window.on_quit = quit_app
 
     window.show()
     return app.exec()

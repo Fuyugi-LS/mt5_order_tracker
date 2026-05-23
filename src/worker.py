@@ -1,4 +1,5 @@
 """Background monitoring thread — adapts the CLI logic to run inside a QThread."""
+
 import datetime
 import time
 
@@ -12,7 +13,9 @@ except ImportError:
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
-_FF_URL = "https://www.forexfactory.com/calendar"
+_TZ_TH = datetime.timezone(datetime.timedelta(hours=7))
+
+_FF_BASE = "https://www.forexfactory.com/calendar"
 _POLL_INTERVAL_SEC = 5 * 60
 _NEWS_SLEEP_SEC = 30 * 60
 _NEWS_TRIGGER_MIN = 15
@@ -28,24 +31,24 @@ _FF_HEADERS = {
 
 
 class MonitorWorker(QThread):
-    log_message    = pyqtSignal(str)
+    log_message = pyqtSignal(str)
     status_changed = pyqtSignal(str)
-    error          = pyqtSignal(str)
-    finished_ok    = pyqtSignal()
+    error = pyqtSignal(str)
+    finished_ok = pyqtSignal()
 
     def __init__(self, mt5_path: str, ticket: int, sl: float, tp: float) -> None:
         super().__init__()
         self.mt5_path = mt5_path
-        self.ticket   = ticket
-        self.sl       = sl
-        self.tp       = tp
+        self.ticket = ticket
+        self.sl = sl
+        self.tp = tp
         self._running = True
 
     def stop(self) -> None:
         self._running = False
 
     def _log(self, msg: str) -> None:
-        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        ts = datetime.datetime.now(_TZ_TH).strftime("%Y-%m-%d %H:%M:%S+7")
         self.log_message.emit(f"[{ts}] {msg}")
 
     # ── QThread entry point ───────────────────────────────────────────────────
@@ -54,6 +57,8 @@ class MonitorWorker(QThread):
         self._log("Fetching ForexFactory news...")
         news_events = self._fetch_ff_news()
         self._log(f"News fetched: {len(news_events)} high-impact event(s) today.")
+        for event_dt, title in news_events:
+            self._log(f"  {event_dt.strftime('%H:%M+7')}  {title}")
 
         if mt5 is None:
             self.error.emit("MetaTrader5 package is not installed.")
@@ -94,7 +99,7 @@ class MonitorWorker(QThread):
 
             if (now - last_fetch).total_seconds() >= _POLL_INTERVAL_SEC:
                 news_events = self._fetch_ff_news()
-                last_fetch  = now
+                last_fetch = now
 
             hit, event_title = self._upcoming_news(now, news_events)
             if hit:
@@ -125,29 +130,59 @@ class MonitorWorker(QThread):
             time.sleep(1)
 
     def _fetch_ff_news(self) -> list[tuple[datetime.datetime, str]]:
+        today = datetime.date.today()
+        week_param = today.strftime("%b%d.%Y").lower()  # e.g. "may27.2026"
+        url = f"{_FF_BASE}?week={week_param}"
+
         try:
-            resp = requests.get(_FF_URL, headers=_FF_HEADERS, timeout=15)
+            resp = requests.get(url, headers=_FF_HEADERS, timeout=15)
             resp.raise_for_status()
         except requests.RequestException as exc:
             self._log(f"[WARN] ForexFactory unreachable: {exc}")
             return []
 
         try:
-            soup  = BeautifulSoup(resp.text, "html.parser")
-            today = datetime.date.today()
+            soup = BeautifulSoup(resp.text, "html.parser")
             events: list[tuple[datetime.datetime, str]] = []
-            current_hour = None
+            current_date: datetime.date | None = None
+            current_hour: datetime.datetime | None = None
 
             for row in soup.select("tr.calendar__row"):
-                time_cell   = row.select_one("td.calendar__time")
-                title_cell  = row.select_one("td.calendar__event span.calendar__event-title")
+                # ── Date header row ───────────────────────────────────────────
+                date_cell = row.select_one("td.calendar__date")
+                if date_cell:
+                    raw_date = date_cell.get_text(separator=" ", strip=True)
+                    for fmt in ("%a %b %d", "%b %d"):
+                        try:
+                            parsed = datetime.datetime.strptime(raw_date, fmt)
+                            current_date = parsed.replace(year=today.year).date()
+                            current_hour = None
+                            break
+                        except ValueError:
+                            continue
+                    continue
+
+                # Only process rows that belong to today
+                if current_date != today:
+                    continue
+
+                # ── Event row ─────────────────────────────────────────────────
+                time_cell = row.select_one("td.calendar__time")
+                title_cell = row.select_one(
+                    "td.calendar__event span.calendar__event-title"
+                )
                 impact_cell = row.select_one("td.calendar__impact span")
 
                 if not title_cell:
                     continue
 
-                impact_class = impact_cell.get("class", []) if impact_cell else []
-                if "high" not in " ".join(impact_class):
+                impact_class = (
+                    " ".join(impact_cell.get("class", [])) if impact_cell else ""
+                )
+                impact_title = (
+                    (impact_cell.get("title", "") or "").lower() if impact_cell else ""
+                )
+                if "red" not in impact_class and "high" not in impact_title:
                     continue
 
                 if time_cell and time_cell.text.strip():
@@ -157,7 +192,11 @@ class MonitorWorker(QThread):
                         continue
                     try:
                         t = datetime.datetime.strptime(raw, "%I:%M%p")
-                        current_hour = t.replace(year=today.year, month=today.month, day=today.day)
+                        current_hour = t.replace(
+                            year=current_date.year,
+                            month=current_date.month,
+                            day=current_date.day,
+                        )
                     except ValueError:
                         current_hour = None
 

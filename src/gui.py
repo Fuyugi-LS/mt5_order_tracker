@@ -6,6 +6,7 @@ Wire behavior from outside:
     win.on_stop  = callable()
     win.on_quit  = callable()
 """
+
 from typing import Callable, Optional
 
 from PyQt6.QtCore import Qt
@@ -29,8 +30,8 @@ _DEFAULT_MT5_PATH = ""
 
 class Base(QMainWindow):
     on_start: Optional[Callable[[], None]] = None
-    on_stop:  Optional[Callable[[], None]] = None
-    on_quit:  Optional[Callable[[], None]] = None
+    on_stop: Optional[Callable[[], None]] = None
+    on_quit: Optional[Callable[[], None]] = None
 
     def __init__(self) -> None:
         super().__init__()
