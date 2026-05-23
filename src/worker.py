@@ -1,0 +1,184 @@
+"""Background monitoring thread — adapts the CLI logic to run inside a QThread."""
+import datetime
+import time
+
+import requests
+from bs4 import BeautifulSoup
+
+try:
+    import MetaTrader5 as mt5
+except ImportError:
+    mt5 = None  # type: ignore[assignment]
+
+from PyQt6.QtCore import QThread, pyqtSignal
+
+_FF_URL = "https://www.forexfactory.com/calendar"
+_POLL_INTERVAL_SEC = 5 * 60
+_NEWS_SLEEP_SEC = 30 * 60
+_NEWS_TRIGGER_MIN = 15
+
+_FF_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+class MonitorWorker(QThread):
+    log_message    = pyqtSignal(str)
+    status_changed = pyqtSignal(str)
+    error          = pyqtSignal(str)
+    finished_ok    = pyqtSignal()
+
+    def __init__(self, mt5_path: str, ticket: int, sl: float, tp: float) -> None:
+        super().__init__()
+        self.mt5_path = mt5_path
+        self.ticket   = ticket
+        self.sl       = sl
+        self.tp       = tp
+        self._running = True
+
+    def stop(self) -> None:
+        self._running = False
+
+    def _log(self, msg: str) -> None:
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        self.log_message.emit(f"[{ts}] {msg}")
+
+    # ── QThread entry point ───────────────────────────────────────────────────
+
+    def run(self) -> None:
+        self._log("Fetching ForexFactory news...")
+        news_events = self._fetch_ff_news()
+        self._log(f"News fetched: {len(news_events)} high-impact event(s) today.")
+
+        if mt5 is None:
+            self.error.emit("MetaTrader5 package is not installed.")
+            return
+
+        if not mt5.initialize(path=self.mt5_path):
+            self.error.emit(f"MT5 initialize failed: {mt5.last_error()}")
+            return
+
+        try:
+            self._monitor(news_events)
+        finally:
+            mt5.shutdown()
+            if self._running:
+                self.status_changed.emit("Stopped")
+
+    def _monitor(self, news_events: list[tuple[datetime.datetime, str]]) -> None:
+        self._log("Connected to MT5.")
+        self._log(f"Monitoring ticket {self.ticket}  SL={self.sl}  TP={self.tp}")
+        self.status_changed.emit("Running")
+
+        positions = mt5.positions_get()
+        if positions is None:
+            self.error.emit(f"positions_get failed: {mt5.last_error()}")
+            return
+        if not any(p.ticket == self.ticket for p in positions):
+            self.error.emit(f"Ticket {self.ticket} not found in open positions.")
+            return
+
+        last_fetch = datetime.datetime.now()
+
+        while self._running:
+            self._sleep(10)
+            if not self._running:
+                break
+
+            now = datetime.datetime.now()
+
+            if (now - last_fetch).total_seconds() >= _POLL_INTERVAL_SEC:
+                news_events = self._fetch_ff_news()
+                last_fetch  = now
+
+            hit, event_title = self._upcoming_news(now, news_events)
+            if hit:
+                self._log(f"{event_title!r} news in range — pausing 30 minutes.")
+                self.status_changed.emit("News pause")
+                self._sleep(_NEWS_SLEEP_SEC)
+                self.status_changed.emit("Running")
+                continue
+
+            positions = mt5.positions_get()
+            if positions is None:
+                self._log(f"[WARN] positions_get failed: {mt5.last_error()}")
+                continue
+
+            if not any(p.ticket == self.ticket for p in positions):
+                self._log(f"Ticket {self.ticket} is now closed.")
+                self.status_changed.emit("Closed")
+                self.finished_ok.emit()
+                return
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _sleep(self, seconds: int) -> None:
+        """Sleep in 1-second ticks so stop() is responsive."""
+        for _ in range(seconds):
+            if not self._running:
+                return
+            time.sleep(1)
+
+    def _fetch_ff_news(self) -> list[tuple[datetime.datetime, str]]:
+        try:
+            resp = requests.get(_FF_URL, headers=_FF_HEADERS, timeout=15)
+            resp.raise_for_status()
+        except requests.RequestException as exc:
+            self._log(f"[WARN] ForexFactory unreachable: {exc}")
+            return []
+
+        try:
+            soup  = BeautifulSoup(resp.text, "html.parser")
+            today = datetime.date.today()
+            events: list[tuple[datetime.datetime, str]] = []
+            current_hour = None
+
+            for row in soup.select("tr.calendar__row"):
+                time_cell   = row.select_one("td.calendar__time")
+                title_cell  = row.select_one("td.calendar__event span.calendar__event-title")
+                impact_cell = row.select_one("td.calendar__impact span")
+
+                if not title_cell:
+                    continue
+
+                impact_class = impact_cell.get("class", []) if impact_cell else []
+                if "high" not in " ".join(impact_class):
+                    continue
+
+                if time_cell and time_cell.text.strip():
+                    raw = time_cell.text.strip().lower()
+                    if "day" in raw or "tent" in raw:
+                        current_hour = None
+                        continue
+                    try:
+                        t = datetime.datetime.strptime(raw, "%I:%M%p")
+                        current_hour = t.replace(year=today.year, month=today.month, day=today.day)
+                    except ValueError:
+                        current_hour = None
+
+                if current_hour is None:
+                    continue
+
+                events.append((current_hour, title_cell.text.strip()))
+
+            return events
+
+        except Exception as exc:
+            self._log(f"[WARN] FF parse error: {exc}")
+            return []
+
+    def _upcoming_news(
+        self,
+        now: datetime.datetime,
+        events: list[tuple[datetime.datetime, str]],
+    ) -> tuple[bool, str]:
+        cutoff = now + datetime.timedelta(minutes=_NEWS_TRIGGER_MIN)
+        for event_dt, title in events:
+            if now <= event_dt <= cutoff:
+                return True, title
+        return False, ""
