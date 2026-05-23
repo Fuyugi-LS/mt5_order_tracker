@@ -98,7 +98,6 @@ class MonitorWorker(QThread):
                 news_events = self._fetch_ff_news()
                 last_fetch = now
 
-            # News guard — suspend all price checks for 30 minutes
             hit, event_title = self._upcoming_news(now, news_events)
             if hit:
                 self._log(f"{event_title!r} news in range — pausing 30 minutes.")
@@ -172,15 +171,15 @@ class MonitorWorker(QThread):
             order_type = mt5.ORDER_TYPE_BUY
             price = tick.ask
         request = {
-            "action":   mt5.TRADE_ACTION_DEAL,
-            "symbol":   position.symbol,
-            "volume":   position.volume,
-            "type":     order_type,
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": position.symbol,
+            "volume": position.volume,
+            "type": order_type,
             "position": position.ticket,
-            "price":    price,
+            "price": price,
             "deviation": 20,
-            "magic":    0,
-            "comment":  "sl/tp",
+            "magic": 0,
+            "comment": "sl/tp",
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": mt5.ORDER_FILLING_IOC,
         }
