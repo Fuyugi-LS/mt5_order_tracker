@@ -80,11 +80,8 @@ class MonitorWorker(QThread):
         self._log(f"Monitoring ticket {self.ticket}  SL={self.sl}  TP={self.tp}")
         self.status_changed.emit("Running")
 
-        positions = mt5.positions_get()
-        if positions is None:
-            self.error.emit(f"positions_get failed: {mt5.last_error()}")
-            return
-        if not any(p.ticket == self.ticket for p in positions):
+        position = self._get_position()
+        if position is None:
             self.error.emit(f"Ticket {self.ticket} not found in open positions.")
             return
 
@@ -101,6 +98,7 @@ class MonitorWorker(QThread):
                 news_events = self._fetch_ff_news()
                 last_fetch = now
 
+            # News guard — suspend all price checks for 30 minutes
             hit, event_title = self._upcoming_news(now, news_events)
             if hit:
                 self._log(f"{event_title!r} news in range — pausing 30 minutes.")
@@ -109,15 +107,22 @@ class MonitorWorker(QThread):
                 self.status_changed.emit("Running")
                 continue
 
-            positions = mt5.positions_get()
-            if positions is None:
-                self._log(f"[WARN] positions_get failed: {mt5.last_error()}")
-                continue
-
-            if not any(p.ticket == self.ticket for p in positions):
+            position = self._get_position()
+            if position is None:
                 self._log(f"Ticket {self.ticket} is now closed.")
                 self.status_changed.emit("Closed")
                 self.finished_ok.emit()
+                return
+
+            triggered, reason = self._sl_tp_hit(position)
+            if triggered:
+                self._log(f"{reason} hit — sending market close.")
+                if self._close_position(position):
+                    self._log(f"Ticket {self.ticket} closed successfully.")
+                    self.status_changed.emit("Closed")
+                    self.finished_ok.emit()
+                else:
+                    self.error.emit(f"Market close failed: {mt5.last_error()}")
                 return
 
     def _sleep(self, seconds: int) -> None:
@@ -126,6 +131,61 @@ class MonitorWorker(QThread):
             if not self._running:
                 return
             time.sleep(1)
+
+    def _get_position(self):
+        positions = mt5.positions_get()
+        if positions is None:
+            self._log(f"[WARN] positions_get failed: {mt5.last_error()}")
+            return None
+        for p in positions:
+            if p.ticket == self.ticket:
+                return p
+        return None
+
+    def _sl_tp_hit(self, position) -> tuple[bool, str]:
+        tick = mt5.symbol_info_tick(position.symbol)
+        if tick is None:
+            self._log(f"[WARN] symbol_info_tick failed: {mt5.last_error()}")
+            return False, ""
+        if position.type == mt5.POSITION_TYPE_BUY:
+            price = tick.bid
+            if price <= self.sl:
+                return True, "SL"
+            if price >= self.tp:
+                return True, "TP"
+        else:
+            price = tick.ask
+            if price >= self.sl:
+                return True, "SL"
+            if price <= self.tp:
+                return True, "TP"
+        return False, ""
+
+    def _close_position(self, position) -> bool:
+        tick = mt5.symbol_info_tick(position.symbol)
+        if tick is None:
+            return False
+        if position.type == mt5.POSITION_TYPE_BUY:
+            order_type = mt5.ORDER_TYPE_SELL
+            price = tick.bid
+        else:
+            order_type = mt5.ORDER_TYPE_BUY
+            price = tick.ask
+        request = {
+            "action":   mt5.TRADE_ACTION_DEAL,
+            "symbol":   position.symbol,
+            "volume":   position.volume,
+            "type":     order_type,
+            "position": position.ticket,
+            "price":    price,
+            "deviation": 20,
+            "magic":    0,
+            "comment":  "sl/tp",
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": mt5.ORDER_FILLING_IOC,
+        }
+        result = mt5.order_send(request)
+        return result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
 
     def _fetch_ff_news(self) -> list[tuple[datetime.datetime, str]]:
         today = datetime.date.today()
