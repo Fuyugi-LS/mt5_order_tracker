@@ -1,12 +1,3 @@
-"""Pure GUI layer — no business logic, no MT5 knowledge.
-
-Wire behavior from outside:
-    win = Base()
-    win.on_start = callable()
-    win.on_stop  = callable()
-    win.on_quit  = callable()
-"""
-
 from typing import Callable, Optional
 
 from PyQt6.QtCore import Qt
@@ -47,7 +38,6 @@ class Base(QMainWindow):
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(8)
 
-        # ── Config ────────────────────────────────────────────────────────────
         grp_cfg = QGroupBox("Config")
         gl = QVBoxLayout(grp_cfg)
 
@@ -83,7 +73,6 @@ class Base(QMainWindow):
         gl.addLayout(fields_row)
         lay.addWidget(grp_cfg)
 
-        # ── Controls ──────────────────────────────────────────────────────────
         grp_ctrl = QGroupBox("Controls")
         cl = QHBoxLayout(grp_ctrl)
         self.btn_start = QPushButton("Start")
@@ -102,7 +91,6 @@ class Base(QMainWindow):
         cl.addStretch()
         lay.addWidget(grp_ctrl)
 
-        # ── Log ───────────────────────────────────────────────────────────────
         grp_log = QGroupBox("Log")
         ll = QVBoxLayout(grp_log)
         self.log_view = QTextEdit()
@@ -114,8 +102,6 @@ class Base(QMainWindow):
         self.log_view.document().setMaximumBlockCount(500)
         ll.addWidget(self.log_view)
         lay.addWidget(grp_log, stretch=1)
-
-    # ── Internal slots ────────────────────────────────────────────────────────
 
     def _browse_path(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -141,8 +127,6 @@ class Base(QMainWindow):
             self.on_quit()
         else:
             QApplication.instance().quit()
-
-    # ── Public API ────────────────────────────────────────────────────────────
 
     def set_running(self, running: bool) -> None:
         self.btn_start.setEnabled(not running)

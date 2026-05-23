@@ -25,7 +25,6 @@ _child_procs: set[subprocess.Popen] = set()
 
 
 def spawn_error(message: str) -> None:
-    """Launch error_popup.py as a real new OS process — own PID, own window."""
     proc = subprocess.Popen(
         [sys.executable, _POPUP_SCRIPT, message],
         close_fds=True,
@@ -47,15 +46,12 @@ def main() -> int:
         app.setWindowIcon(QIcon(_ICON))
     signal.signal(signal.SIGINT, lambda *_: app.quit())
 
-    # Keep Python's signal handler alive so Ctrl-C is processed.
     heartbeat = QTimer()
     heartbeat.start(200)
     heartbeat.timeout.connect(lambda: None)
 
     window = Base()
     worker_ref: list[Optional[MonitorWorker]] = [None]
-
-    # ── Callbacks ─────────────────────────────────────────────────────────────
 
     def start() -> None:
         mt5_path = window.current_mt5_path
@@ -126,8 +122,6 @@ def main() -> int:
         stop()
         _kill_children()
         app.quit()
-
-    # ── Wire hooks ────────────────────────────────────────────────────────────
 
     window.on_start = start
     window.on_stop = stop

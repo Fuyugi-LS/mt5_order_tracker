@@ -1,5 +1,3 @@
-"""Background monitoring thread — adapts the CLI logic to run inside a QThread."""
-
 import datetime
 import time
 
@@ -50,8 +48,6 @@ class MonitorWorker(QThread):
     def _log(self, msg: str) -> None:
         ts = datetime.datetime.now(_TZ_TH).strftime("%Y-%m-%d %H:%M:%S+7")
         self.log_message.emit(f"[{ts}] {msg}")
-
-    # ── QThread entry point ───────────────────────────────────────────────────
 
     def run(self) -> None:
         self._log("Fetching ForexFactory news...")
@@ -120,8 +116,6 @@ class MonitorWorker(QThread):
                 self.finished_ok.emit()
                 return
 
-    # ── Helpers ───────────────────────────────────────────────────────────────
-
     def _sleep(self, seconds: int) -> None:
         """Sleep in 1-second ticks so stop() is responsive."""
         for _ in range(seconds):
@@ -148,7 +142,6 @@ class MonitorWorker(QThread):
             current_hour: datetime.datetime | None = None
 
             for row in soup.select("tr.calendar__row"):
-                # ── Date header row ───────────────────────────────────────────
                 date_cell = row.select_one("td.calendar__date")
                 if date_cell:
                     raw_date = date_cell.get_text(separator=" ", strip=True)
@@ -162,11 +155,9 @@ class MonitorWorker(QThread):
                             continue
                     continue
 
-                # Only process rows that belong to today
                 if current_date != today:
                     continue
 
-                # ── Event row ─────────────────────────────────────────────────
                 time_cell = row.select_one("td.calendar__time")
                 title_cell = row.select_one(
                     "td.calendar__event span.calendar__event-title"
