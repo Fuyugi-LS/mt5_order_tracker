@@ -55,7 +55,7 @@ class MonitorWorker(QThread):
 
     def run(self) -> None:
         self._log("Fetching ForexFactory news...")
-        news_events = self._fetch_ff_news()
+        news_events = self._fetch_ff_news() or []
         self._log(f"News fetched: {len(news_events)} high-impact event(s) today.")
         for event_dt, title in news_events:
             self._log(f"  {event_dt.strftime('%H:%M+7')}  {title}")
@@ -95,7 +95,11 @@ class MonitorWorker(QThread):
             now = datetime.datetime.now()
 
             if (now - last_fetch).total_seconds() >= _POLL_INTERVAL_SEC:
-                news_events = self._fetch_ff_news()
+                fresh = self._fetch_ff_news()
+                if fresh is None:
+                    self._log("[WARN] FF refresh failed — using cached events.")
+                else:
+                    news_events = fresh
                 last_fetch = now
 
             hit, event_title = self._upcoming_news(now, news_events)
@@ -186,7 +190,7 @@ class MonitorWorker(QThread):
         result = mt5.order_send(request)
         return result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
 
-    def _fetch_ff_news(self) -> list[tuple[datetime.datetime, str]]:
+    def _fetch_ff_news(self) -> list[tuple[datetime.datetime, str]] | None:
         today = datetime.date.today()
         week_param = today.strftime("%b%d.%Y").lower()  # e.g. "may27.2026"
         url = f"{_FF_BASE}?week={week_param}"
@@ -196,7 +200,7 @@ class MonitorWorker(QThread):
             resp.raise_for_status()
         except requests.RequestException as exc:
             self._log(f"[WARN] ForexFactory unreachable: {exc}")
-            return []
+            return None
 
         try:
             soup = BeautifulSoup(resp.text, "html.parser")
@@ -263,7 +267,7 @@ class MonitorWorker(QThread):
 
         except Exception as exc:
             self._log(f"[WARN] FF parse error: {exc}")
-            return []
+            return None
 
     def _upcoming_news(
         self,
