@@ -88,7 +88,7 @@ class MonitorWorker(QThread):
         last_fetch = datetime.datetime.now()
 
         while self._running:
-            self._sleep(10)
+            self._sleep(1)
             if not self._running:
                 break
 
