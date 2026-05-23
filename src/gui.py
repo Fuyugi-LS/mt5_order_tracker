@@ -4,7 +4,6 @@ PyQt6 GUI layer — no business logic.
 
 from typing import Callable, Optional
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (
     QApplication,

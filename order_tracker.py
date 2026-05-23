@@ -5,6 +5,7 @@ Run:
     python order_tracker.py
 """
 
+import datetime
 import signal
 import subprocess
 import sys
@@ -103,8 +104,6 @@ def main() -> int:
         window.set_status("Stopped")
 
     def on_error(msg: str) -> None:
-        import datetime
-
         _tz_th = datetime.timezone(datetime.timedelta(hours=7))
         ts = datetime.datetime.now(_tz_th).strftime("%Y-%m-%d %H:%M:%S+7")
         window.append_log(f"[{ts}] [ERROR] {msg}")
