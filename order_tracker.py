@@ -11,13 +11,16 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
 from src.gui import Base
 from src.worker import MonitorWorker
 
-_POPUP_SCRIPT = str(Path(__file__).parent / "src" / "error_popup.py")
+_BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+_ICON = str(_BASE / "assets" / "icon.ico")
+_POPUP_SCRIPT = str(_BASE / "src" / "error_popup.py")
 _child_procs: set[subprocess.Popen] = set()
 
 
@@ -40,6 +43,8 @@ def _kill_children() -> None:
 def main() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    if Path(_ICON).exists():
+        app.setWindowIcon(QIcon(_ICON))
     signal.signal(signal.SIGINT, lambda *_: app.quit())
 
     # Keep Python's signal handler alive so Ctrl-C is processed.
