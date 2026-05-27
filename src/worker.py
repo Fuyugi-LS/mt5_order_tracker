@@ -5,7 +5,7 @@ QThread that polls MT5 and scrapes ForexFactory news.
 import datetime
 import time
 
-import requests
+import cloudscraper
 from bs4 import BeautifulSoup
 
 try:
@@ -23,11 +23,6 @@ _NEWS_SLEEP_SEC = 30 * 60
 _NEWS_TRIGGER_MIN = 15
 
 _FF_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    ),
     "Accept-Language": "en-US,en;q=0.9",
 }
 
@@ -196,10 +191,15 @@ class MonitorWorker(QThread):
         url = f"{_FF_BASE}?week={week_param}"
 
         try:
-            resp = requests.get(url, headers=_FF_HEADERS, timeout=15)
+            scraper = cloudscraper.create_scraper()
+            resp = scraper.get(url, headers=_FF_HEADERS, timeout=15)
             resp.raise_for_status()
-        except requests.RequestException as exc:
+        except Exception as exc:
             self._log(f"[WARN] ForexFactory unreachable: {exc}")
+            return None
+
+        if "calendar__row" not in resp.text:
+            self._log("[WARN] ForexFactory returned non-calendar page (Cloudflare?) — using cached events.")
             return None
 
         try:

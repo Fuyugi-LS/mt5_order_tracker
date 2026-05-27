@@ -1,4 +1,4 @@
 PyQt6
 MetaTrader5
-requests
+cloudscraper
 beautifulsoup4

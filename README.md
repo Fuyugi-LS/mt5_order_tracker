@@ -70,7 +70,7 @@ mt5_order_tracker/
 
 - `PyQt6` — GUI framework
 - `MetaTrader5` — MT5 terminal bridge
-- `requests` — ForexFactory HTTP fetch
+- `cloudscraper` — ForexFactory HTTP fetch (Cloudflare bypass)
 - `beautifulsoup4` — ForexFactory HTML parser
 
 ---
