@@ -226,6 +226,21 @@ class MonitorWorker(QThread):
                     continue
 
                 time_cell = row.select_one("td.calendar__time")
+                if time_cell and time_cell.text.strip():
+                    raw = time_cell.text.strip().lower()
+                    if "day" in raw or "tent" in raw:
+                        current_hour = None
+                    else:
+                        try:
+                            t = datetime.datetime.strptime(raw, "%I:%M%p")
+                            current_hour = t.replace(
+                                year=current_date.year,
+                                month=current_date.month,
+                                day=current_date.day,
+                            )
+                        except ValueError:
+                            current_hour = None
+
                 title_cell = row.select_one(
                     "td.calendar__event span.calendar__event-title"
                 )
@@ -242,21 +257,6 @@ class MonitorWorker(QThread):
                 )
                 if "red" not in impact_class and "high" not in impact_title:
                     continue
-
-                if time_cell and time_cell.text.strip():
-                    raw = time_cell.text.strip().lower()
-                    if "day" in raw or "tent" in raw:
-                        current_hour = None
-                        continue
-                    try:
-                        t = datetime.datetime.strptime(raw, "%I:%M%p")
-                        current_hour = t.replace(
-                            year=current_date.year,
-                            month=current_date.month,
-                            day=current_date.day,
-                        )
-                    except ValueError:
-                        current_hour = None
 
                 if current_hour is None:
                     continue
